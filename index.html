@@ -1,0 +1,626 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Merchant Risk Console</title>
+<meta name="description" content="CX work queue that flags merchants at risk of churning and recommends one next step per merchant.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="icon" href='data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="%2316222E"/><circle cx="16" cy="16" r="6" fill="%230E7568"/></svg>'>
+<style>
+:root{
+  --ink:#16222E; --ink-2:#0F1922; --paper:#EEF1F4; --card:#FFFFFF;
+  --text:#1B2733; --muted:#5C6B7A; --line:#E2E7EC; --accent:#0E7568;
+  --healthy:#187A4C; --watch:#8F5E06; --atrisk:#BC4511; --critical:#BF2731;
+  --dormant:#5D6875; --onboard:#2361D8;
+  --sig-trend:#D14B24; --sig-inactivity:#7B5CC6; --sig-failures:#C2427E;
+  --sig-support:#2F80B5; --sig-billing:#8C6D1F; --sig-adoption:#4A9462;
+  --radius:10px; --gap:16px;
+  --sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html{font-size:16px}
+body{background:var(--paper);color:var(--text);font-family:var(--sans);line-height:1.45}
+button{font-family:var(--sans);cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.wrap{max-width:1180px;margin:0 auto;padding:0 20px 48px}
+
+/* Header */
+.masthead{background:var(--ink);color:#EAF0F4;margin-bottom:var(--gap)}
+.masthead .wrap{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;padding-top:26px;padding-bottom:22px}
+.eyebrow{font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#8AA3B4;margin-bottom:6px}
+.masthead h1{font-size:24px;font-weight:700;letter-spacing:-.01em}
+.masthead p{color:#9FB4C2;font-size:13px;margin-top:4px;max-width:56ch}
+.head-actions{display:flex;gap:10px}
+.btn{border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:8px;padding:8px 14px;font-size:13px;font-weight:500;transition:background .15s,border-color .15s}
+.btn:hover{border-color:var(--accent);color:var(--accent)}
+.btn.ghost{background:transparent;border-color:rgba(255,255,255,.28);color:#EAF0F4}
+.btn.ghost:hover{border-color:#fff;color:#fff}
+.btn.small{padding:5px 10px;font-size:12px}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.primary:hover{background:#0B5F55;color:#fff}
+
+/* KPI cards */
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:var(--gap);margin-bottom:var(--gap)}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px 18px}
+.kpi .label{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin-bottom:6px;font-family:var(--mono)}
+.kpi .value{font-size:26px;font-weight:700;font-family:var(--mono);letter-spacing:-.02em}
+.kpi .sub{font-size:12px;color:var(--muted);margin-top:4px}
+.kpi.alert .value{color:var(--critical)}
+
+/* Controls */
+.controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.controls input[type="search"],.controls select{padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);font-size:13px;font-family:var(--sans);color:var(--text)}
+.controls input[type="search"]{min-width:220px}
+.count{font-size:12px;color:var(--muted);margin-left:auto;font-family:var(--mono)}
+
+/* Legend */
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:var(--muted);margin-bottom:10px}
+.legend span{display:inline-flex;align-items:center;gap:5px}
+.legend i{width:10px;height:10px;border-radius:2px;display:inline-block}
+
+/* Queue table */
+.panel{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;margin-bottom:24px}
+.panel h2{font-size:15px;font-weight:600;padding:14px 18px;border-bottom:1px solid var(--line)}
+.panel h2 small{font-weight:400;color:var(--muted);font-size:12px;margin-left:8px}
+.tbl-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13px;min-width:940px}
+thead th{text-align:left;padding:10px 12px;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);border-bottom:1px solid var(--line);white-space:nowrap;font-family:var(--mono);font-weight:500}
+tbody td{padding:12px;border-bottom:1px solid var(--line);vertical-align:middle}
+tr.row{transition:background .12s}
+tr.row:hover{background:#F7F9FA}
+tr.row td:first-child{cursor:pointer}
+td.num,th.num{text-align:right;font-family:var(--mono)}
+.mname{font-weight:600}
+.msub{font-size:12px;color:var(--muted)}
+.chip{display:inline-block;font-size:10px;font-family:var(--mono);letter-spacing:.05em;padding:2px 7px;border-radius:20px;margin-top:4px;margin-right:4px}
+.chip.flag{background:#FBEAEA;color:var(--critical);border:1px solid #F0C7C9}
+.chip.done{background:#E8F4EE;color:var(--healthy);border:1px solid #C4E2D2}
+.chip.snz{background:#EEF1F4;color:var(--muted);border:1px solid var(--line)}
+.badge{display:inline-block;font-weight:600;font-size:12px;padding:3px 10px;border-radius:20px;color:#fff;white-space:nowrap}
+.b-Healthy{background:var(--healthy)}.b-Watch{background:var(--watch)}
+.b-AtRisk{background:var(--atrisk)}.b-Critical{background:var(--critical)}
+.score-n{font-family:var(--mono);font-weight:600;margin-left:6px}
+.strip{display:flex;height:10px;width:140px;background:#F0F2F4;border-radius:5px;overflow:hidden}
+.strip i{display:block;height:100%}
+.next{max-width:330px;font-size:12.5px}
+.next .act{margin-top:6px;display:flex;gap:6px}
+.exp-btn{background:none;border:none;font-size:12px;color:var(--muted);padding:2px 6px;border-radius:6px}
+.exp-btn:hover{color:var(--accent)}
+
+/* Detail row */
+tr.detail td{background:#FAFBFC;padding:18px 20px}
+.detail-grid{display:grid;grid-template-columns:1.1fr .9fr;gap:26px}
+.sig-row{display:grid;grid-template-columns:110px 1fr 86px;gap:10px;align-items:center;margin-bottom:8px;font-size:12px}
+.sig-row .track{height:8px;background:#EDF0F2;border-radius:4px;overflow:hidden}
+.sig-row .fill{height:100%;border-radius:4px}
+.sig-row .pts{font-family:var(--mono);color:var(--muted);text-align:right}
+.facts{font-size:12px;color:var(--muted);margin-top:12px;line-height:1.7}
+.facts b{color:var(--text);font-family:var(--mono);font-weight:600}
+.log h4{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin-bottom:8px;font-family:var(--mono);font-weight:500}
+.log ul{list-style:none;margin-bottom:10px}
+.log li{font-size:12.5px;padding:6px 0;border-bottom:1px dashed var(--line)}
+.log li time{font-family:var(--mono);color:var(--muted);font-size:11px;display:block}
+.log .empty{color:var(--muted);font-size:12px;font-style:italic;margin-bottom:10px}
+.log-form{display:flex;gap:8px}
+.log-form input{flex:1;padding:7px 10px;border:1px solid var(--line);border-radius:8px;font-size:13px;font-family:var(--sans)}
+
+/* Lower sections */
+.two-col{display:grid;grid-template-columns:1fr 1fr;gap:var(--gap)}
+.cardlist{padding:14px 18px 18px;display:grid;gap:12px}
+.mini{border:1px solid var(--line);border-radius:8px;padding:12px 14px}
+.mini .top{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.mini .val{font-family:var(--mono);font-weight:600}
+.mini p{font-size:12.5px;color:var(--muted);margin-top:6px}
+.mini .act{margin-top:8px}
+.tag{display:inline-block;font-size:10px;font-family:var(--mono);letter-spacing:.06em;padding:2px 8px;border-radius:20px;color:#fff}
+.t-dormant{background:var(--dormant)}.t-onboard{background:var(--onboard)}
+.empty-state{padding:28px 18px;text-align:center;color:var(--muted);font-size:13px}
+
+details.method{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:14px 18px;margin-bottom:16px;font-size:13px;color:var(--muted)}
+details.method summary{cursor:pointer;font-weight:600;color:var(--text)}
+details.method p{margin-top:10px;max-width:95ch}
+details.method b{color:var(--text)}
+
+footer{color:var(--muted);font-size:12px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:8px}
+@media (max-width:768px){
+  .masthead .wrap{align-items:flex-start;flex-direction:column}
+  .detail-grid{grid-template-columns:1fr}
+  .two-col{grid-template-columns:1fr}
+  .controls input[type="search"]{min-width:150px;flex:1}
+}
+@media print{
+  body{background:#fff}
+  .masthead{background:#fff;color:var(--text);border-bottom:1px solid var(--line)}
+  .masthead p{color:var(--muted)}
+  .head-actions,.controls,.next .act,.mini .act,.log-form{display:none}
+  .panel,.kpi{break-inside:avoid;box-shadow:none}
+}
+@media (prefers-reduced-motion: reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="masthead">
+  <div class="wrap">
+    <div>
+      <div class="eyebrow">CX Retention</div>
+      <h1>Merchant Risk Console</h1>
+      <p>Flags merchants drifting toward churn, explains why, and gives the agent one next step per merchant, ordered by expected revenue loss.</p>
+    </div>
+    <div class="head-actions">
+      <button class="btn ghost" id="btn-export">Export data</button>
+      <button class="btn ghost" id="btn-reset">Reset demo data</button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="kpis" id="kpis" aria-label="Portfolio summary"></section>
+
+  <div class="controls">
+    <input type="search" id="q" placeholder="Search name, category, city" aria-label="Search merchants">
+    <select id="band-filter" aria-label="Filter by band">
+      <option value="flagged">Flagged only (Watch and above)</option>
+      <option value="all">All merchants</option>
+      <option value="Critical">Critical</option>
+      <option value="At Risk">At Risk</option>
+      <option value="Watch">Watch</option>
+      <option value="Healthy">Healthy</option>
+      <option value="snoozed">Snoozed</option>
+    </select>
+    <select id="sort-by" aria-label="Sort queue">
+      <option value="loss">Sort: expected monthly loss</option>
+      <option value="score">Sort: risk score</option>
+      <option value="revenue">Sort: monthly revenue</option>
+    </select>
+    <span class="count" id="count"></span>
+  </div>
+
+  <div class="legend" id="legend"></div>
+
+  <section class="panel">
+    <h2>Priority queue <small>risk score times revenue at stake, highest expected loss first</small></h2>
+    <div class="tbl-wrap">
+      <table aria-label="Merchant risk queue">
+        <thead><tr>
+          <th>Merchant</th><th>12w GMV</th><th>Score</th><th>Signal mix</th>
+          <th class="num">Monthly rev</th><th class="num">Expected loss</th><th>Recommended next step</th>
+        </tr></thead>
+        <tbody id="queue"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <div class="two-col">
+    <section class="panel">
+      <h2>Dormant, win-back <small>45+ days without a transaction. Churned, not at risk</small></h2>
+      <div class="cardlist" id="dormant"></div>
+    </section>
+    <section class="panel">
+      <h2>Onboarding, not yet scored <small>under 8 weeks of history, trend math would be fiction</small></h2>
+      <div class="cardlist" id="onboarding"></div>
+    </section>
+  </div>
+
+  <details class="method">
+    <summary>How the score works</summary>
+    <p>Six signals, each normalized to a 0 to 1 risk, weighted and summed to a 0 to 100 score: <b>volume trend (30)</b>, last 4 weeks vs the prior period, where a 45% decline maps to maximum risk; <b>inactivity (20)</b>, days since last transaction blended with last login; <b>payment failures (15)</b> above a 2% baseline; <b>support friction (15)</b>, open tickets plus last CSAT, with tickets carrying the full signal when the merchant has never rated us; <b>billing (10)</b>; and <b>feature adoption (10)</b>. Bands: 0 to 29 Healthy, 30 to 54 Watch, 55 to 74 At Risk, 75 to 100 Critical. A <b>red flag override</b> lifts a merchant one band when any single signal reaches 90% of its maximum and the band is below At Risk, so one five alarm fire cannot hide behind a calm average. Critical stays earned by the full score.</p>
+    <p>Two populations are deliberately kept out of the risk queue: <b>dormant</b> merchants (45+ days without a transaction and zero recent GMV) are treated as already churned and moved to the win-back list, and <b>onboarding</b> merchants (under 8 weeks of history) are not scored, because a trend computed on 3 weeks of data is fiction. The queue orders by <b>risk score times monthly revenue at stake</b>, so it ranks expected loss, not just probability: a large merchant at 64 can outrank a small one at 77.</p>
+  </details>
+
+  <footer>
+    <span>Demo dataset seeded in-page. Actions and snoozes persist in this browser's localStorage.</span>
+    <span>Data as of 16 Jul 2026</span>
+  </footer>
+</main>
+
+<script>
+"use strict";
+/* ============================================================
+   SEED DATA. 15 merchants designed to prove the edge cases:
+   ramping (zero prior GMV), conflicting signals, billing-only
+   risk, null CSAT, API merchant who never logs in, dormant,
+   and a 5 week old merchant with insufficient history.
+   ============================================================ */
+const SEED = [
+ {id:"m01",name:"Sharma General Store",category:"Grocery",city:"Pune",signup_date:"2023-04-12",take_rate_bps:210,weekly_gmv:[80000,82000,79000,84000,81000,80000,83000,82000,80000,85000,83000,81000],last_txn_days_ago:1,last_login_days_ago:2,payment_failure_rate:0.8,open_tickets:0,last_csat:5,features_adopted:5,billing_status:"current"},
+ {id:"m02",name:"Trends Boutique",category:"Fashion retail",city:"Surat",signup_date:"2022-11-03",take_rate_bps:240,weekly_gmv:[120000,118000,122000,115000,110000,105000,98000,92000,58000,44000,33000,24000],last_txn_days_ago:16,last_login_days_ago:14,payment_failure_rate:6,open_tickets:3,last_csat:2,features_adopted:3,billing_status:"overdue_30"},
+ {id:"m03",name:"Digitron Electronics",category:"Electronics",city:"Mumbai",signup_date:"2023-01-19",take_rate_bps:190,weekly_gmv:[210000,205000,215000,208000,200000,195000,190000,185000,140000,125000,112000,100000],last_txn_days_ago:9,last_login_days_ago:5,payment_failure_rate:11,open_tickets:2,last_csat:2.5,features_adopted:3,billing_status:"overdue_15"},
+ {id:"m04",name:"Biryani Junction",category:"Cloud kitchen",city:"Hyderabad",signup_date:"2024-02-08",take_rate_bps:230,weekly_gmv:[92000,98000,94000,96000,91000,97000,95000,93000,82000,76000,72000,70000],last_txn_days_ago:2,last_login_days_ago:3,payment_failure_rate:5,open_tickets:1,last_csat:3.5,features_adopted:3,billing_status:"overdue_15"},
+ {id:"m05",name:"GlowLeaf Naturals",category:"D2C skincare",city:"Bengaluru",signup_date:"2026-04-20",take_rate_bps:250,weekly_gmv:[0,0,0,0,0,0,0,0,12000,28000,45000,66000],last_txn_days_ago:1,last_login_days_ago:0,payment_failure_rate:2.5,open_tickets:0,last_csat:null,features_adopted:2,billing_status:"current"},
+ {id:"m06",name:"FitCore Gym",category:"Fitness",city:"Nagpur",signup_date:"2023-08-14",take_rate_bps:220,weekly_gmv:[60000,62000,61000,64000,63000,65000,66000,68000,70000,73000,75000,78000],last_txn_days_ago:1,last_login_days_ago:1,payment_failure_rate:16,open_tickets:4,last_csat:1.5,features_adopted:2,billing_status:"overdue_30"},
+ {id:"m07",name:"Mehta Jewellers",category:"Jewellery",city:"Amravati",signup_date:"2021-12-01",take_rate_bps:180,weekly_gmv:[310000,315000,308000,320000,312000,318000,314000,316000,315000,319000,321000,317000],last_txn_days_ago:2,last_login_days_ago:6,payment_failure_rate:1.2,open_tickets:0,last_csat:4.5,features_adopted:1,billing_status:"current"},
+ {id:"m08",name:"QuickMeds Pharmacy",category:"Pharmacy",city:"Pune",signup_date:"2022-06-27",take_rate_bps:200,weekly_gmv:[141000,138000,144000,140000,143000,139000,142000,140000,141000,143000,140000,142000],last_txn_days_ago:1,last_login_days_ago:4,payment_failure_rate:1.5,open_tickets:0,last_csat:null,features_adopted:5,billing_status:"overdue_30"},
+ {id:"m09",name:"Cafe Arabica",category:"Cafe",city:"Panaji",signup_date:"2023-05-30",take_rate_bps:230,weekly_gmv:[118000,124000,120000,115000,60000,20000,0,0,0,0,0,0],last_txn_days_ago:62,last_login_days_ago:40,payment_failure_rate:0,open_tickets:0,last_csat:3,features_adopted:3,billing_status:"current"},
+ {id:"m10",name:"Nova Coaching Academy",category:"Education",city:"Indore",signup_date:"2023-03-11",take_rate_bps:210,weekly_gmv:[88000,90000,86000,92000,89000,91000,87000,90000,62000,55000,48000,42000],last_txn_days_ago:7,last_login_days_ago:3,payment_failure_rate:2,open_tickets:0,last_csat:null,features_adopted:4,billing_status:"current"},
+ {id:"m11",name:"Saree Sansar",category:"Ethnic wear",city:"Kolkata",signup_date:"2022-02-17",take_rate_bps:240,weekly_gmv:[150000,145000,148000,140000,130000,118000,102000,88000,52000,30000,14000,6000],last_txn_days_ago:28,last_login_days_ago:25,payment_failure_rate:8,open_tickets:1,last_csat:null,features_adopted:2,billing_status:"overdue_30"},
+ {id:"m12",name:"UrbanNest Decor",category:"Home decor",city:"Jaipur",signup_date:"2026-06-10",take_rate_bps:250,weekly_gmv:[8000,14000,19000,26000,31000],last_txn_days_ago:2,last_login_days_ago:1,payment_failure_rate:3,open_tickets:1,last_csat:4,features_adopted:2,billing_status:"current"},
+ {id:"m13",name:"Bombay Chaat Co",category:"QSR",city:"Mumbai",signup_date:"2024-09-05",take_rate_bps:230,weekly_gmv:[42000,44000,45000,46000,44000,45000,47000,46000,52000,54000,57000,60000],last_txn_days_ago:1,last_login_days_ago:1,payment_failure_rate:1,open_tickets:0,last_csat:5,features_adopted:6,billing_status:"current"},
+ {id:"m14",name:"TravelKart Holidays",category:"Travel",city:"Delhi",signup_date:"2023-10-22",take_rate_bps:200,weekly_gmv:[175000,180000,172000,178000,170000,168000,165000,160000,138000,132000,125000,120000],last_txn_days_ago:4,last_login_days_ago:2,payment_failure_rate:6,open_tickets:1,last_csat:3,features_adopted:4,billing_status:"current"},
+ {id:"m15",name:"Pixel Prints",category:"Print on demand",city:"Ahmedabad",signup_date:"2024-01-30",take_rate_bps:220,weekly_gmv:[54000,56000,55000,57000,54000,56000,55000,57000,56000,58000,55000,57000],last_txn_days_ago:1,last_login_days_ago:24,payment_failure_rate:2.2,open_tickets:0,last_csat:4,features_adopted:2,billing_status:"current"}
+];
+
+/*__SCORING_START__*/
+const WEIGHTS = {trend:30, inactivity:20, failures:15, support:15, billing:10, adoption:10};
+const SIGNAL_LABELS = {trend:"Volume trend", inactivity:"Inactivity", failures:"Payment failures", support:"Support friction", billing:"Billing", adoption:"Feature adoption"};
+const BAND_ORDER = ["Healthy","Watch","At Risk","Critical"];
+const RED_FLAG_THRESHOLD = 0.9;
+const WEEKS_PER_MONTH = 4.33;
+
+function avg(a){ return a.length ? a.reduce(function(x,y){return x+y;},0)/a.length : 0; }
+function clamp01(v){ return Math.min(1, Math.max(0, v)); }
+function positiveAvg(a){ var p=a.filter(function(x){return x>0;}); return p.length ? avg(p) : 0; }
+
+function fmtINR(v){
+  if (!isFinite(v)) return "n/a";
+  if (v >= 1e7) return "\u20B9" + (v/1e7).toFixed(2) + "Cr";
+  if (v >= 1e5) return "\u20B9" + (v/1e5).toFixed(1) + "L";
+  if (v >= 1e3) return "\u20B9" + Math.round(v/1e3) + "k";
+  return "\u20B9" + Math.round(v);
+}
+
+function monthlyRevenue(baselineWeekly, bps){
+  return baselineWeekly * WEEKS_PER_MONTH * bps / 10000;
+}
+
+function buildNextStep(m, driver, ctx){
+  switch(driver){
+    case "trend": {
+      var pct = Math.round(-ctx.trendDelta * 100);
+      return "Check-in call today: weekly GMV down " + pct + "% (" + fmtINR(ctx.prior) + " to " + fmtINR(ctx.recent) + " per week). Ask about business conditions, a competitor switch, or seasonality.";
+    }
+    case "inactivity":
+      return "Reactivation nudge on WhatsApp: no transactions in " + m.last_txn_days_ago + " days. Confirm the business is still operating and offer help restarting.";
+    case "failures":
+      return "Escalate to integration support: " + m.payment_failure_rate + "% payment failure rate over 30 days. Audit gateway setup and retry routing before the merchant blames us and leaves.";
+    case "support":
+      return "Supervisor callback within 24 hours: " + m.open_tickets + " open ticket" + (m.open_tickets === 1 ? "" : "s") + (m.last_csat != null ? ", last CSAT " + m.last_csat + "/5" : "") + ". Resolve before any renewal conversation.";
+    case "billing":
+      return "Dunning call with a payment plan option: invoice " + (m.billing_status === "overdue_30" ? "30+" : "15+") + " days overdue. Unblock before a service pause forces the issue.";
+    case "adoption":
+      return "Book a 20 minute feature walkthrough: only " + m.features_adopted + " of 6 platform features in use. Start with payment links and invoices.";
+    default:
+      return "Review account.";
+  }
+}
+
+function evaluateMerchant(m){
+  var weeks = m.weekly_gmv;
+  var recent = avg(weeks.slice(-4));
+  var prior = weeks.length > 4 ? avg(weeks.slice(0, -4)) : 0;
+
+  /* Dormant: effectively churned. Excluded from the risk queue. */
+  if (m.last_txn_days_ago >= 45 && recent === 0){
+    var baseW = positiveAvg(weeks);
+    var mrevD = monthlyRevenue(baseW, m.take_rate_bps);
+    return {
+      state:"dormant", daysDormant:m.last_txn_days_ago,
+      baselineWeekly:baseW, monthlyRevenue:mrevD, expectedLoss:mrevD,
+      nextStep:"Win-back campaign: dormant " + m.last_txn_days_ago + " days. Previous run rate " + fmtINR(baseW * WEEKS_PER_MONTH) + " GMV per month. Offer a 30 day fee waiver on reactivation."
+    };
+  }
+
+  /* Onboarding: under 8 weeks of history, a trend would be fiction. */
+  if (weeks.length < 8){
+    return {
+      state:"onboarding", weeksLive:weeks.length, recentWeekly:recent,
+      monthlyRevenue:monthlyRevenue(recent, m.take_rate_bps), expectedLoss:0,
+      nextStep:"Activation call this week: " + weeks.length + " weeks live, " + m.features_adopted + " of 6 features enabled. Get payment links and invoices switched on and confirm the settlement account."
+    };
+  }
+
+  /* Signal risks, each normalized 0 to 1. */
+  var trendDelta = null, trendRisk;
+  if (prior === 0){
+    trendRisk = recent > 0 ? 0 : 1; /* ramping merchant: growth from zero is not decline */
+  } else {
+    trendDelta = (recent - prior) / prior;
+    trendRisk = trendDelta >= 0 ? 0 : clamp01(-trendDelta / 0.45);
+  }
+  var inactivityRisk = clamp01(m.last_txn_days_ago / 30) * 0.8 + clamp01(m.last_login_days_ago / 30) * 0.2;
+  var failureRisk = clamp01((m.payment_failure_rate - 2) / 13);
+  var ticketRisk = clamp01(m.open_tickets / 3);
+  var csatRisk = m.last_csat == null ? null : clamp01((5 - m.last_csat) / 3);
+  var supportRisk = csatRisk == null ? ticketRisk : 0.6 * ticketRisk + 0.4 * csatRisk;
+  var billingRisk = {current:0, overdue_15:0.5, overdue_30:1}[m.billing_status];
+  var adoptionRisk = clamp01(1 - m.features_adopted / 6);
+
+  var risks = {trend:trendRisk, inactivity:inactivityRisk, failures:failureRisk, support:supportRisk, billing:billingRisk, adoption:adoptionRisk};
+  var points = {}, raw = 0, k;
+  for (k in WEIGHTS){ points[k] = WEIGHTS[k] * risks[k]; raw += points[k]; }
+  var score = Math.round(raw);
+
+  var band = score >= 75 ? "Critical" : score >= 55 ? "At Risk" : score >= 30 ? "Watch" : "Healthy";
+
+  /* Red flag override: rescue a single 5-alarm signal from a calm average,
+     but only from below At Risk. Critical stays earned by the full score. */
+  var redFlags = Object.keys(risks).filter(function(x){ return risks[x] >= RED_FLAG_THRESHOLD; });
+  var overridden = false;
+  if (redFlags.length && BAND_ORDER.indexOf(band) < BAND_ORDER.indexOf("At Risk")){
+    band = BAND_ORDER[BAND_ORDER.indexOf(band) + 1];
+    overridden = true;
+  }
+
+  var topDriver = Object.keys(points).sort(function(a,b){ return points[b] - points[a]; })[0];
+  var baselineWeekly = Math.max(recent, prior);
+  var mrev = monthlyRevenue(baselineWeekly, m.take_rate_bps);
+  var expectedLoss = (score / 100) * mrev;
+
+  return {
+    state:"scored", score:score, band:band, overridden:overridden, redFlags:redFlags,
+    risks:risks, points:points, topDriver:topDriver,
+    recent:recent, prior:prior, trendDelta:trendDelta,
+    baselineWeekly:baselineWeekly, monthlyRevenue:mrev, expectedLoss:expectedLoss,
+    nextStep:buildNextStep(m, topDriver, {recent:recent, prior:prior, trendDelta:trendDelta})
+  };
+}
+/*__SCORING_END__*/
+
+/* ============================================================
+   Persistence: seed ships in-page (GitHub Pages is static),
+   runtime state lives in localStorage. Per browser, by design.
+   ============================================================ */
+const LS_KEY = "merchant-risk-console-v1";
+function loadState(){
+  try { return Object.assign({actions:{}, snoozed:{}}, JSON.parse(localStorage.getItem(LS_KEY) || "{}")); }
+  catch(e){ return {actions:{}, snoozed:{}}; }
+}
+function saveState(){
+  try { localStorage.setItem(LS_KEY, JSON.stringify(state)); }
+  catch(e){ /* private mode or quota: the session still works, it just will not persist */ }
+}
+let state = loadState();
+function isSnoozed(id){ return state.snoozed[id] && state.snoozed[id] > Date.now(); }
+
+/* ============================================================
+   Rendering
+   ============================================================ */
+const ROWS = SEED.map(function(m){ return {m:m, ev:evaluateMerchant(m)}; });
+const SCORED = ROWS.filter(function(r){ return r.ev.state === "scored"; });
+const DORMANT = ROWS.filter(function(r){ return r.ev.state === "dormant"; });
+const ONBOARD = ROWS.filter(function(r){ return r.ev.state === "onboarding"; });
+let expanded = null;
+
+function esc(s){
+  return String(s).replace(/[&<>"']/g, function(c){
+    return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+  });
+}
+function bandClass(b){ return "b-" + b.replace(" ", ""); }
+function dtShort(ts){
+  var d = new Date(ts);
+  return d.toLocaleDateString("en-IN", {day:"numeric", month:"short"}) + ", " + d.toLocaleTimeString("en-IN", {hour:"2-digit", minute:"2-digit"});
+}
+
+function sparkline(weeks, band){
+  var w = 120, h = 30, max = Math.max.apply(null, weeks.concat([1]));
+  var step = weeks.length > 1 ? w / (weeks.length - 1) : w;
+  var pts = weeks.map(function(v, i){
+    return (i * step).toFixed(1) + "," + (h - 2 - (v / max) * (h - 6)).toFixed(1);
+  });
+  var lastY = h - 2 - (weeks[weeks.length - 1] / max) * (h - 6);
+  var color = {Healthy:"var(--healthy)", Watch:"var(--watch)", "At Risk":"var(--atrisk)", Critical:"var(--critical)"}[band] || "var(--muted)";
+  return '<svg width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '" role="img" aria-label="12 week GMV trend">' +
+    '<polyline points="' + pts.join(" ") + '" fill="none" stroke="#8395A3" stroke-width="1.5"/>' +
+    '<circle cx="' + ((weeks.length - 1) * step).toFixed(1) + '" cy="' + lastY.toFixed(1) + '" r="3" fill="' + color + '"/></svg>';
+}
+
+function signalStrip(points){
+  var html = '<div class="strip" title="Score composition, 100 points wide">';
+  Object.keys(WEIGHTS).forEach(function(k){
+    if (points[k] > 0.5){
+      html += '<i style="width:' + points[k].toFixed(1) + '%;background:var(--sig-' + k + ')" title="' + SIGNAL_LABELS[k] + ': ' + points[k].toFixed(0) + ' pts"></i>';
+    }
+  });
+  return html + "</div>";
+}
+
+function renderLegend(){
+  document.getElementById("legend").innerHTML = "Signal mix: " + Object.keys(WEIGHTS).map(function(k){
+    return '<span><i style="background:var(--sig-' + k + ')"></i>' + SIGNAL_LABELS[k] + " (" + WEIGHTS[k] + ")</span>";
+  }).join("");
+}
+
+function renderKPIs(){
+  var activeGMV = SCORED.reduce(function(s, r){ return s + r.ev.baselineWeekly * WEEKS_PER_MONTH; }, 0) +
+                  ONBOARD.reduce(function(s, r){ return s + r.ev.recentWeekly * WEEKS_PER_MONTH; }, 0);
+  var flagged = SCORED.filter(function(r){ return r.ev.band === "At Risk" || r.ev.band === "Critical"; });
+  var expLoss = SCORED.filter(function(r){ return r.ev.band !== "Healthy" && !isSnoozed(r.m.id); })
+                      .reduce(function(s, r){ return s + r.ev.expectedLoss; }, 0);
+  var dormVal = DORMANT.reduce(function(s, r){ return s + r.ev.monthlyRevenue; }, 0);
+  var k = [
+    {label:"Active merchants", value:SCORED.length + ONBOARD.length, sub:fmtINR(activeGMV) + " monthly GMV"},
+    {label:"At risk or critical", value:flagged.length, sub:"of " + SCORED.length + " scored merchants", alert:flagged.length > 0},
+    {label:"Expected monthly loss", value:fmtINR(expLoss), sub:"risk weighted, across flagged queue", alert:true},
+    {label:"Dormant win-back value", value:fmtINR(dormVal), sub:DORMANT.length + " merchant" + (DORMANT.length === 1 ? "" : "s") + " gone quiet"}
+  ];
+  document.getElementById("kpis").innerHTML = k.map(function(c){
+    return '<div class="kpi' + (c.alert ? " alert" : "") + '"><div class="label">' + c.label + '</div><div class="value">' + c.value + '</div><div class="sub">' + c.sub + "</div></div>";
+  }).join("");
+}
+
+function currentQueue(){
+  var q = (document.getElementById("q").value || "").toLowerCase().trim();
+  var band = document.getElementById("band-filter").value;
+  var sort = document.getElementById("sort-by").value;
+  var list = SCORED.filter(function(r){
+    if (q && (r.m.name + " " + r.m.category + " " + r.m.city).toLowerCase().indexOf(q) === -1) return false;
+    if (band === "snoozed") return isSnoozed(r.m.id);
+    if (isSnoozed(r.m.id)) return false;
+    if (band === "flagged") return r.ev.band !== "Healthy";
+    if (band === "all") return true;
+    return r.ev.band === band;
+  });
+  list.sort(function(a, b){
+    if (sort === "score") return b.ev.score - a.ev.score;
+    if (sort === "revenue") return b.ev.monthlyRevenue - a.ev.monthlyRevenue;
+    return b.ev.expectedLoss - a.ev.expectedLoss;
+  });
+  return list;
+}
+
+function detailHTML(r){
+  var ev = r.ev, m = r.m;
+  var sig = Object.keys(WEIGHTS).map(function(k){
+    return '<div class="sig-row"><span>' + SIGNAL_LABELS[k] + '</span>' +
+      '<span class="track"><span class="fill" style="width:' + (ev.risks[k] * 100).toFixed(0) + '%;background:var(--sig-' + k + ')"></span></span>' +
+      '<span class="pts">' + ev.points[k].toFixed(1) + " / " + WEIGHTS[k] + "</span></div>";
+  }).join("");
+  var facts = "Last txn <b>" + m.last_txn_days_ago + "d</b> ago, last login <b>" + m.last_login_days_ago + "d</b> ago, failure rate <b>" + m.payment_failure_rate + "%</b>, " +
+    "CSAT <b>" + (m.last_csat == null ? "never rated" : m.last_csat + "/5") + "</b>, features <b>" + m.features_adopted + "/6</b>, billing <b>" + m.billing_status.replace("_", " ") + "</b>, take rate <b>" + (m.take_rate_bps / 100).toFixed(2) + "%</b>.";
+  if (ev.overridden) facts += " Band elevated by red flag override.";
+  var logs = state.actions[m.id] || [];
+  var logHTML = logs.length
+    ? "<ul>" + logs.map(function(l){ return "<li>" + esc(l.note) + "<time>" + dtShort(l.ts) + "</time></li>"; }).join("") + "</ul>"
+    : '<p class="empty">No actions logged yet. Log the outreach so the next agent has context.</p>';
+  return '<tr class="detail"><td colspan="7"><div class="detail-grid">' +
+    "<div><h4 class=\"eyebrow\" style=\"color:var(--muted)\">Why this score</h4>" + sig + '<p class="facts">' + facts + "</p></div>" +
+    '<div class="log"><h4>Action log</h4>' + logHTML +
+    '<div class="log-form"><input type="text" id="note-' + m.id + '" placeholder="What did you do or find?" aria-label="Action note">' +
+    '<button class="btn small primary" data-action="log" data-id="' + m.id + '">Log action</button></div></div>' +
+    "</div></td></tr>";
+}
+
+function renderQueue(){
+  var list = currentQueue();
+  var total = SCORED.length;
+  document.getElementById("count").textContent = list.length + " of " + total + " scored";
+  if (!list.length){
+    document.getElementById("queue").innerHTML = '<tr><td colspan="7"><div class="empty-state">No merchants match. Clear the search or switch the band filter, snoozed merchants live under the Snoozed view.</div></td></tr>';
+    return;
+  }
+  document.getElementById("queue").innerHTML = list.map(function(r){
+    var ev = r.ev, m = r.m;
+    var chips = "";
+    ev.redFlags.forEach(function(f){ chips += '<span class="chip flag">RED FLAG: ' + SIGNAL_LABELS[f].toUpperCase() + "</span>"; });
+    var logs = state.actions[m.id] || [];
+    if (logs.length) chips += '<span class="chip done">ACTIONED ' + dtShort(logs[logs.length - 1].ts).toUpperCase() + "</span>";
+    if (isSnoozed(m.id)) chips += '<span class="chip snz">SNOOZED UNTIL ' + new Date(state.snoozed[m.id]).toLocaleDateString("en-IN", {day:"numeric", month:"short"}).toUpperCase() + "</span>";
+    var open = expanded === m.id;
+    var row = '<tr class="row" data-id="' + m.id + '">' +
+      '<td><span class="mname">' + esc(m.name) + '</span> <button class="exp-btn" data-action="toggle" data-id="' + m.id + '" aria-expanded="' + open + '">' + (open ? "hide \u25B4" : "why \u25BE") + '</button><div class="msub">' + esc(m.category) + " \u00B7 " + esc(m.city) + "</div>" + chips + "</td>" +
+      "<td>" + sparkline(m.weekly_gmv, ev.band) + "</td>" +
+      '<td><span class="badge ' + bandClass(ev.band) + '">' + ev.band + '</span><span class="score-n">' + ev.score + "</span></td>" +
+      "<td>" + signalStrip(ev.points) + "</td>" +
+      '<td class="num">' + fmtINR(ev.monthlyRevenue) + "</td>" +
+      '<td class="num"><b>' + fmtINR(ev.expectedLoss) + "</b></td>" +
+      '<td class="next">' + esc(ev.nextStep) +
+      '<div class="act"><button class="btn small" data-action="toggle" data-id="' + m.id + '">Log action</button>' +
+      '<button class="btn small" data-action="snooze" data-id="' + m.id + '">' + (isSnoozed(m.id) ? "Unsnooze" : "Snooze 7d") + "</button></div></td></tr>";
+    if (open) row += detailHTML(r);
+    return row;
+  }).join("");
+}
+
+function renderMinis(){
+  document.getElementById("dormant").innerHTML = DORMANT.length ? DORMANT.map(function(r){
+    var logs = state.actions[r.m.id] || [];
+    return '<div class="mini"><div class="top"><span><span class="tag t-dormant">DORMANT ' + r.ev.daysDormant + 'D</span> <b>' + esc(r.m.name) + '</b><div class="msub">' + esc(r.m.category) + " \u00B7 " + esc(r.m.city) + '</div></span><span class="val">' + fmtINR(r.ev.monthlyRevenue) + "/mo</span></div>" +
+      "<p>" + esc(r.ev.nextStep) + "</p>" +
+      (logs.length ? '<span class="chip done">ACTIONED ' + dtShort(logs[logs.length - 1].ts).toUpperCase() + "</span>" : "") +
+      '<div class="act"><button class="btn small" data-action="quicklog" data-id="' + r.m.id + '">Log win-back attempt</button></div></div>';
+  }).join("") : '<div class="empty-state">No dormant merchants. Good sign.</div>';
+
+  document.getElementById("onboarding").innerHTML = ONBOARD.length ? ONBOARD.map(function(r){
+    return '<div class="mini"><div class="top"><span><span class="tag t-onboard">WEEK ' + r.ev.weeksLive + '</span> <b>' + esc(r.m.name) + '</b><div class="msub">' + esc(r.m.category) + " \u00B7 " + esc(r.m.city) + '</div></span><span class="val">' + fmtINR(r.ev.recentWeekly) + "/wk</span></div>" +
+      "<p>" + esc(r.ev.nextStep) + "</p>" +
+      '<div class="act"><button class="btn small" data-action="quicklog" data-id="' + r.m.id + '">Log activation call</button></div></div>';
+  }).join("") : '<div class="empty-state">No merchants in onboarding.</div>';
+}
+
+function renderAll(){ renderKPIs(); renderQueue(); renderMinis(); }
+
+/* ============================================================
+   Events
+   ============================================================ */
+document.addEventListener("click", function(e){
+  var btn = e.target.closest("[data-action]");
+  if (btn){
+    var id = btn.getAttribute("data-id");
+    var act = btn.getAttribute("data-action");
+    if (act === "toggle"){
+      expanded = expanded === id ? null : id;
+      renderQueue();
+      if (expanded){ var inp = document.getElementById("note-" + id); if (inp) inp.focus(); }
+      return;
+    }
+    if (act === "snooze"){
+      if (isSnoozed(id)) delete state.snoozed[id];
+      else state.snoozed[id] = Date.now() + 7 * 24 * 3600 * 1000;
+      saveState(); renderAll(); return;
+    }
+    if (act === "log"){
+      var input = document.getElementById("note-" + id);
+      var note = (input && input.value.trim()) || "";
+      if (!note){ if (input) input.focus(); return; }
+      (state.actions[id] = state.actions[id] || []).push({ts:Date.now(), note:note});
+      saveState(); renderAll(); return;
+    }
+    if (act === "quicklog"){
+      var qn = prompt("Log a note for this merchant:");
+      if (qn && qn.trim()){
+        (state.actions[id] = state.actions[id] || []).push({ts:Date.now(), note:qn.trim()});
+        saveState(); renderAll();
+      }
+      return;
+    }
+  }
+  var rowEl = e.target.closest("tr.row");
+  if (rowEl && e.target.closest("td") === rowEl.querySelector("td")){
+    var rid = rowEl.getAttribute("data-id");
+    expanded = expanded === rid ? null : rid;
+    renderQueue();
+  }
+});
+
+document.addEventListener("keydown", function(e){
+  if (e.key === "Enter" && e.target.id && e.target.id.indexOf("note-") === 0){
+    var id = e.target.id.slice(5);
+    var note = e.target.value.trim();
+    if (note){
+      (state.actions[id] = state.actions[id] || []).push({ts:Date.now(), note:note});
+      saveState(); renderAll();
+    }
+  }
+});
+
+document.getElementById("q").addEventListener("input", renderQueue);
+document.getElementById("band-filter").addEventListener("change", renderQueue);
+document.getElementById("sort-by").addEventListener("change", renderQueue);
+
+document.getElementById("btn-export").addEventListener("click", function(){
+  var snapshot = {
+    exported_at:new Date().toISOString(),
+    merchants:ROWS.map(function(r){
+      return Object.assign({}, r.m, {
+        computed:{state:r.ev.state, score:r.ev.score || null, band:r.ev.band || r.ev.state,
+          top_driver:r.ev.topDriver || null, expected_monthly_loss:Math.round(r.ev.expectedLoss || 0),
+          next_step:r.ev.nextStep}
+      });
+    }),
+    action_log:state.actions, snoozed:state.snoozed
+  };
+  var blob = new Blob([JSON.stringify(snapshot, null, 2)], {type:"application/json"});
+  var a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "merchant-risk-export.json";
+  a.click();
+  URL.revokeObjectURL(a.href);
+});
+
+document.getElementById("btn-reset").addEventListener("click", function(){
+  if (confirm("Clear all logged actions and snoozes in this browser?")){
+    localStorage.removeItem(LS_KEY);
+    state = loadState();
+    renderAll();
+  }
+});
+
+renderLegend();
+renderAll();
+</script>
+</body>
+</html>
