@@ -4,6 +4,8 @@ A CX work queue that flags merchants at risk of churning, explains why each one 
 
 Built as a single self-contained `index.html`: no build step, no CDN dependencies, works on GitHub Pages and when opened directly as a local file.
 
+**On this page** · [What it does](#what-it-does) · [Persistence](#persistence) · [Files](#files) · [Run the tests](#run-the-tests) · [Swap in real data](#swap-in-real-data)
+
 ## What it does
 
 - Scores 15 seeded merchants on six weighted signals: volume trend, inactivity, payment failures, support friction, billing delinquency, and feature adoption
